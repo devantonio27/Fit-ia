@@ -3,6 +3,8 @@ import {
   SessionAlreadyStartedError,
   WorkoutPlanNotActiveError,
 } from "../errors/index.js";
+import { Prisma } from "../generated/prisma/client.js";
+import { todayLocal, toDbDate } from "../lib/dates.js";
 import { prisma } from "../lib/db.js";
 
 interface InputDto {
@@ -41,8 +43,15 @@ export class StartWorkoutSession {
       throw new NotFoundError("Workout day not found");
     }
 
-    const existingSession = await prisma.workoutSession.findFirst({
-      where: { workoutDayId: dto.workoutDayId },
+    const sessionDate = toDbDate(todayLocal());
+
+    const existingSession = await prisma.workoutSession.findUnique({
+      where: {
+        workoutDayId_sessionDate: {
+          workoutDayId: dto.workoutDayId,
+          sessionDate,
+        },
+      },
     });
 
     if (existingSession) {
@@ -51,15 +60,27 @@ export class StartWorkoutSession {
       );
     }
 
-    const session = await prisma.workoutSession.create({
-      data: {
-        workoutDayId: dto.workoutDayId,
-        startedAt: new Date(),
-      },
-    });
+    try {
+      const session = await prisma.workoutSession.create({
+        data: {
+          workoutDayId: dto.workoutDayId,
+          startedAt: new Date(),
+          sessionDate,
+        },
+      });
 
-    return {
-      userWorkoutSessionId: session.id,
-    };
+      return { userWorkoutSessionId: session.id };
+    } catch (error) {
+      // Requisicoes simultaneas: o indice unico (workoutDayId, sessionDate) decide
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        throw new SessionAlreadyStartedError(
+          "A session has already been started for this day",
+        );
+      }
+      throw error;
+    }
   }
 }
