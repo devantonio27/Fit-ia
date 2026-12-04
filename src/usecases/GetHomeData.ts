@@ -67,17 +67,21 @@ export class GetHomeData {
     const weekStart = currentDate.day(0).startOf("day");
     const weekEnd = currentDate.day(6).endOf("day");
 
-    const weekSessions = await prisma.workoutSession.findMany({
-      where: {
-        workoutDay: {
-          workoutPlanId: workoutPlan?.id,
-        },
-        startedAt: {
-          gte: weekStart.toDate(),
-          lte: weekEnd.toDate(),
-        },
-      },
-    });
+    // Sem plano ativo não há sessões a considerar: com `workoutPlanId: undefined`
+    // o Prisma ignoraria o filtro e leria sessões de todos os usuários.
+    const weekSessions = workoutPlan
+      ? await prisma.workoutSession.findMany({
+          where: {
+            workoutDay: {
+              workoutPlanId: workoutPlan.id,
+            },
+            startedAt: {
+              gte: weekStart.toDate(),
+              lte: weekEnd.toDate(),
+            },
+          },
+        })
+      : [];
 
     const consistencyByDay: Record<
       string,
