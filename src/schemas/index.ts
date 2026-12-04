@@ -67,6 +67,7 @@ export const GetWorkoutDaySchema = z.object({
     z.object({
       id: z.uuid(),
       workoutDayId: z.uuid(),
+      date: z.iso.date(),
       startedAt: z.iso.date().optional(),
       completedAt: z.iso.date().optional(),
     }),

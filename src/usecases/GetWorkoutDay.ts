@@ -1,11 +1,7 @@
-import dayjs from "dayjs";
-import utc from "dayjs/plugin/utc.js";
-
 import { NotFoundError } from "../errors/index.js";
 import { WeekDay } from "../generated/prisma/enums.js";
+import { fromDbDate, toLocalDate } from "../lib/dates.js";
 import { prisma } from "../lib/db.js";
-
-dayjs.extend(utc);
 
 interface InputDto {
   userId: string;
@@ -32,6 +28,7 @@ interface OutputDto {
   sessions: Array<{
     id: string;
     workoutDayId: string;
+    date: string;
     startedAt?: string;
     completedAt?: string;
   }>;
@@ -51,7 +48,7 @@ export class GetWorkoutDay {
       where: { id: dto.workoutDayId, workoutPlanId: dto.workoutPlanId },
       include: {
         exercises: { orderBy: { order: "asc" } },
-        sessions: true,
+        sessions: { orderBy: { startedAt: "desc" } },
       },
     });
 
@@ -78,9 +75,10 @@ export class GetWorkoutDay {
       sessions: workoutDay.sessions.map((session) => ({
         id: session.id,
         workoutDayId: session.workoutDayId,
-        startedAt: dayjs.utc(session.startedAt).format("YYYY-MM-DD"),
+        date: fromDbDate(session.sessionDate),
+        startedAt: toLocalDate(session.startedAt),
         completedAt: session.completedAt
-          ? dayjs.utc(session.completedAt).format("YYYY-MM-DD")
+          ? toLocalDate(session.completedAt)
           : undefined,
       })),
     };
