@@ -221,6 +221,40 @@ describe("POST /ai — critérios da spec 11 (complemento)", () => {
       expect(model.doStreamCalls).toHaveLength(0);
     });
 
+    it("A4: soma das partes de texto de uma mensagem user acima de 1.000 (600 + 600) -> 400", async () => {
+      const res = await post({
+        messages: [
+          {
+            role: "user",
+            parts: [
+              { type: "text", text: "a".repeat(600) },
+              { type: "text", text: "b".repeat(600) },
+            ],
+          },
+        ],
+      });
+      expect(res.statusCode).toBe(400);
+      expect(model.doStreamCalls).toHaveLength(0);
+    });
+
+    it("A4: 21 partes numa mensagem user (mesmo vazias ou de outros tipos) -> 400; 20 -> ok", async () => {
+      const mk = (n: number) => ({
+        role: "user",
+        parts: [
+          { type: "text", text: "oi" },
+          ...Array.from({ length: n - 1 }, () => ({ type: "step-start" })),
+        ],
+      });
+      const bad = await post({ messages: [mk(21)] });
+      expect(bad.statusCode).toBe(400);
+      expect(model.doStreamCalls).toHaveLength(0);
+      expect((await post({ messages: [mk(20)] })).statusCode).toBe(200);
+    });
+
+    it("A4: uma parte de 1.000 caracteres -> ok", async () => {
+      expect((await send("w".repeat(1000))).statusCode).toBe(200);
+    });
+
     it("A4: exatamente 1.000 caracteres chegam inteiros ao modelo", async () => {
       const text = "z".repeat(1000);
       expect((await send(text)).statusCode).toBe(200);

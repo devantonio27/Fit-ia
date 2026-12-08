@@ -32,6 +32,15 @@ export const chatBodySchema = z
   .superRefine((body, ctx) => {
     body.messages.forEach((message, i) => {
       if (message.role !== "user") return;
+      if (message.parts.length > CHAT_LIMITS.maxPartsPerMessage) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["messages", i, "parts"],
+          message: "partes demais na mensagem",
+        });
+        return;
+      }
+      let total = 0;
       message.parts.forEach((part, j) => {
         if (part.type !== "text") return;
         const text = (part as { text?: unknown }).text;
@@ -41,14 +50,17 @@ export const chatBodySchema = z
             path: ["messages", i, "parts", j, "text"],
             message: "text deve ser string",
           });
-        } else if (text.length > CHAT_LIMITS.maxUserTextLength) {
-          ctx.addIssue({
-            code: "custom",
-            path: ["messages", i, "parts", j, "text"],
-            message: "texto acima do limite",
-          });
+        } else {
+          total += text.length;
         }
       });
+      if (total > CHAT_LIMITS.maxUserTextLength) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["messages", i, "parts"],
+          message: "texto da mensagem acima do limite",
+        });
+      }
     });
     const last = body.messages[body.messages.length - 1];
     const lastHasText =
@@ -68,21 +80,23 @@ type ChatBody = z.infer<typeof chatBodySchema>;
 /**
  * Histórico não confiável (D4): mantém só partes de texto de user/assistant,
  * descarta tool/reasoning/file/etc., trunca texto do assistant (P2) e remove
- * mensagens vazias. Junta mensagens consecutivas do mesmo papel (o Gemini exige
+ * mensagens vazias. Tetos: user <= 40 msgs x 1.000 chars (validado no schema, a junção
+ * não amplia); assistant <= 40 x 8.000 (truncado aqui). Junta mensagens consecutivas do mesmo papel (o Gemini exige
  * alternância de turnos) e descarta assistant no começo (conversa começa por user).
  */
 export function sanitizeMessages(messages: ChatBody["messages"]): UIMessage[] {
   const cleaned: UIMessage[] = [];
   for (const message of messages) {
     const parts: Array<{ type: "text"; text: string }> = [];
+    // assistant: o teto vale para a soma das partes de texto da mensagem.
+    let budget = CHAT_LIMITS.maxAssistantTextLength;
     for (const part of message.parts) {
       let text = textOf(part);
       if (text === null) continue;
-      if (
-        message.role === "assistant" &&
-        text.length > CHAT_LIMITS.maxAssistantTextLength
-      ) {
-        text = text.slice(0, CHAT_LIMITS.maxAssistantTextLength);
+      if (message.role === "assistant") {
+        if (budget <= 0) break;
+        text = text.slice(0, budget);
+        budget -= text.length;
       }
       if (text.trim().length === 0) continue;
       parts.push({ type: "text", text });

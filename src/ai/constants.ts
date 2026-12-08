@@ -17,6 +17,8 @@ export const COVER_IMAGE_URLS = [
 /** Limites do /ai (decisões D5/P2/P3 da spec 11). */
 export const CHAT_LIMITS = {
   maxMessages: 40,
+  maxPartsPerMessage: 20,
+  /** Soma do texto das partes de uma mensagem user. */
   maxUserTextLength: 1000,
   maxAssistantTextLength: 8000,
   perMinute: 10,
