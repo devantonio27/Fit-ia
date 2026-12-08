@@ -62,3 +62,9 @@ export function weekRange(date: string): string[] {
   const monday = addDays(date, -offsetFromMonday);
   return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
 }
+
+/** Segundos até a próxima 00:00 no fuso do app (mínimo 1). */
+export function secondsUntilLocalMidnight(now: Date = new Date()): number {
+  const nextMidnight = dayjs(now).tz(getAppTimezone()).add(1, "day").startOf("day");
+  return Math.max(1, Math.ceil((nextMidnight.valueOf() - now.getTime()) / 1000));
+}
