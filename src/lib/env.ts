@@ -12,6 +12,20 @@ const envSchema = z.object({
   GOOGLE_GENERATIVE_AI_API_KEY: z.string(),
   OPENAI_API_KEY: z.string().optional(),
   WEB_APP_BASE_URL: z.url(),
+  APP_TIMEZONE: z
+    .string()
+    .default("America/Sao_Paulo")
+    .refine(
+      (tz) => {
+        try {
+          new Intl.DateTimeFormat("en-US", { timeZone: tz });
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: "APP_TIMEZONE must be a valid IANA time zone" },
+    ),
   NODE_ENV: z
     .enum(["development", "production", "test"])
     .default("development"),

@@ -1,25 +1,19 @@
-import dayjs from "dayjs";
-import utc from "dayjs/plugin/utc.js";
-
 import { NotFoundError } from "../errors/index.js";
+import {
+  addDays,
+  fromDbDate,
+  todayLocal,
+  toDbDate,
+  weekDayOf,
+} from "../lib/dates.js";
 import { prisma } from "../lib/db.js";
-
-dayjs.extend(utc);
-
-const WEEKDAY_MAP: Record<number, string> = {
-  0: "SUNDAY",
-  1: "MONDAY",
-  2: "TUESDAY",
-  3: "WEDNESDAY",
-  4: "THURSDAY",
-  5: "FRIDAY",
-  6: "SATURDAY",
-};
 
 interface InputDto {
   userId: string;
   from: string;
   to: string;
+  /** Data local de hoje (injetável em testes). Padrão: hoje no fuso do app. */
+  today?: string;
 }
 
 interface OutputDto {
@@ -38,16 +32,11 @@ interface OutputDto {
 
 export class GetStats {
   async execute(dto: InputDto): Promise<OutputDto> {
-    const fromDate = dayjs.utc(dto.from).startOf("day");
-    const toDate = dayjs.utc(dto.to).endOf("day");
+    const today = dto.today ?? todayLocal();
 
     const workoutPlan = await prisma.workoutPlan.findFirst({
       where: { userId: dto.userId, isActive: true },
-      include: {
-        workoutDays: {
-          include: { sessions: true },
-        },
-      },
+      include: { workoutDays: true },
     });
 
     if (!workoutPlan) {
@@ -56,23 +45,15 @@ export class GetStats {
 
     const sessions = await prisma.workoutSession.findMany({
       where: {
-        workoutDay: {
-          workoutPlanId: workoutPlan.id,
-        },
-        startedAt: {
-          gte: fromDate.toDate(),
-          lte: toDate.toDate(),
-        },
+        workoutDay: { workoutPlanId: workoutPlan.id },
+        sessionDate: { gte: toDbDate(dto.from), lte: toDbDate(dto.to) },
       },
     });
 
-    const consistencyByDay: Record<
-      string,
-      { workoutDayCompleted: boolean; workoutDayStarted: boolean }
-    > = {};
+    const consistencyByDay: OutputDto["consistencyByDay"] = {};
 
     sessions.forEach((session) => {
-      const dateKey = dayjs.utc(session.startedAt).format("YYYY-MM-DD");
+      const dateKey = fromDbDate(session.sessionDate);
 
       if (!consistencyByDay[dateKey]) {
         consistencyByDay[dateKey] = {
@@ -93,16 +74,23 @@ export class GetStats {
     const conclusionRate =
       sessions.length > 0 ? completedWorkoutsCount / sessions.length : 0;
 
-    const totalTimeInSeconds = completedSessions.reduce((total, session) => {
-      const start = dayjs.utc(session.startedAt);
-      const end = dayjs.utc(session.completedAt!);
-      return total + end.diff(start, "second");
-    }, 0);
+    const totalTimeInSeconds = completedSessions.reduce(
+      (total, session) =>
+        total +
+        Math.round(
+          (session.completedAt!.getTime() - session.startedAt.getTime()) / 1000,
+        ),
+      0,
+    );
+
+    // Streak nunca começa em data futura
+    const streakStart = dto.to < today ? dto.to : today;
 
     const workoutStreak = await this.calculateStreak(
       workoutPlan.id,
       workoutPlan.workoutDays,
-      toDate,
+      streakStart,
+      today,
     );
 
     return {
@@ -114,55 +102,46 @@ export class GetStats {
     };
   }
 
+  // Dia de descanso NÃO conta no streak (divergente da home até a tarefa #07).
   private async calculateStreak(
     workoutPlanId: string,
-    workoutDays: Array<{
-      weekDay: string;
-      isRest: boolean;
-    }>,
-    currentDate: dayjs.Dayjs,
+    workoutDays: Array<{ weekDay: string; isRest: boolean }>,
+    start: string,
+    today: string,
   ): Promise<number> {
-    const planWeekDays = new Set(workoutDays.map((d) => d.weekDay));
-    const restWeekDays = new Set(
+    const planWeekDays = new Set<string>(workoutDays.map((d) => d.weekDay));
+    const restWeekDays = new Set<string>(
       workoutDays.filter((d) => d.isRest).map((d) => d.weekDay),
     );
 
-    const allSessions = await prisma.workoutSession.findMany({
+    const completed = await prisma.workoutSession.findMany({
       where: {
         workoutDay: { workoutPlanId },
         completedAt: { not: null },
       },
-      select: { startedAt: true },
+      select: { sessionDate: true },
     });
-
     const completedDates = new Set(
-      allSessions.map((s) => dayjs.utc(s.startedAt).format("YYYY-MM-DD")),
+      completed.map((s) => fromDbDate(s.sessionDate)),
     );
 
     let streak = 0;
-    let day = currentDate;
+    let day = start;
 
     for (let i = 0; i < 365; i++) {
-      const weekDay = WEEKDAY_MAP[day.day()];
+      const weekDay = weekDayOf(day);
 
-      if (!planWeekDays.has(weekDay)) {
-        day = day.subtract(1, "day");
-        continue;
+      if (planWeekDays.has(weekDay) && !restWeekDays.has(weekDay)) {
+        if (completedDates.has(day)) {
+          streak++;
+        } else if (day === today) {
+          // Hoje ainda não treinado não quebra o streak
+        } else {
+          break;
+        }
       }
 
-      if (restWeekDays.has(weekDay)) {
-        day = day.subtract(1, "day");
-        continue;
-      }
-
-      const dateKey = day.format("YYYY-MM-DD");
-      if (completedDates.has(dateKey)) {
-        streak++;
-        day = day.subtract(1, "day");
-        continue;
-      }
-
-      break;
+      day = addDays(day, -1);
     }
 
     return streak;

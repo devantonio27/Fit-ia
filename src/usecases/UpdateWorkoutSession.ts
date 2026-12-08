@@ -41,6 +41,15 @@ export class UpdateWorkoutSession {
       throw new NotFoundError("Workout session not found");
     }
 
+    // Idempotente: sessão já concluída mantém o completedAt original
+    if (session.completedAt) {
+      return {
+        id: session.id,
+        startedAt: session.startedAt.toISOString(),
+        completedAt: session.completedAt.toISOString(),
+      };
+    }
+
     const updatedSession = await prisma.workoutSession.update({
       where: { id: dto.sessionId },
       data: { completedAt: new Date(dto.completedAt) },

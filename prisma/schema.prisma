@@ -87,9 +87,13 @@ model WorkoutSession {
   workoutDayId String
   workoutDay   WorkoutDay @relation(fields: [workoutDayId], references: [id], onDelete: Cascade)
   startedAt    DateTime   @db.Timestamptz()
+  // Data local (fuso do app) em que a sessão foi iniciada; não muda ao concluir.
+  sessionDate  DateTime   @db.Date
   completedAt  DateTime?  @db.Timestamptz()
   createdAt    DateTime   @default(now()) @db.Timestamptz()
   updatedAt    DateTime   @updatedAt @db.Timestamptz()
+
+  @@unique([workoutDayId, sessionDate])
 }
 
 model Session {
